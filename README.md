@@ -6,6 +6,12 @@ built into the Omarchy bar. It has a bar widget and a settings window (the
 (`armouryd`), a CLI (`armoury`) and a small root helper (`armoury-root`).
 Design notes: `docs/superpowers/specs/`. Open follow-ups: `docs/superpowers/backlog.md`.
 
+> **Fork note (`work/all-amd-tuf`):** This branch extends upstream
+> [`Siddid-Soni/omarchy-armoury`](https://github.com/Siddid-Soni/omarchy-armoury) with
+> AMD Ryzen & ASUS TUF support (submitted upstream in PRs
+> [#1](https://github.com/Siddid-Soni/omarchy-armoury/pull/1)–[#6](https://github.com/Siddid-Soni/omarchy-armoury/pull/6))
+> and should be built from source with `./install.sh --build`.
+
 ![Armoury window: dashboard](docs/screenshots/dashboard.png)
 
 <img src="docs/screenshots/popup.png" alt="Bar popup" width="420">
@@ -85,26 +91,43 @@ Design notes: `docs/superpowers/specs/`. Open follow-ups: `docs/superpowers/back
 
 ## Hardware support
 
-Built and tested on a **ROG Strix SCAR 15 G533ZW** (i9-12900H, RTX 3070 Ti, per-key
-RGB, NumberPad, Keystone). Features check what the hardware offers and only show what
-exists, but only the G533ZW has been tested.
+Built upstream on a **ROG Strix SCAR 15 G533ZW** (i9-12900H, RTX 3070 Ti, per-key
+RGB, NumberPad, Keystone), and extended & tested in this fork on an
+**ASUS TUF Gaming A16 `FA607PI`** (AMD Ryzen 9 7845HX, RTX 4070 Laptop GPU).
+Features check what the hardware offers and only show what exists.
 
 | Area | Works on | Notes |
 |---|---|---|
 | Modes, fan curves, charge limit, overdrive, boot sound, keyboard brightness and effects | ASUS laptops supported by **asusd** | Only what asusd reports is shown |
-| Power limits, NVIDIA Dynamic Boost and temperature target | Laptops with the `asus-nb-wmi` attributes | Hidden when absent |
-| GPU switching | **supergfxd**, plus Omarchy's hybrid-GPU toggle | Each switch needs a reboot; Integrated ↔ Ultimate goes through Hybrid (two reboots) |
-| Undervolt | Intel CPUs with an unlocked voltage MSR | BIOS-locked on the G533ZW, so it's shown as unavailable |
+| CPU temperature & boost | Intel (`coretemp`, `intel_pstate/no_turbo`) and AMD (`k10temp`/`zenpower`, `cpufreq/boost`) | Added in this fork (PR #1) |
+| Power limits, NVIDIA Dynamic Boost and temperature target | `PL1`, `PL2`, `PL3 (fPPT)` (when exposed) via `asus-nb-wmi` with `asus-armoury` firmware-attributes fallback | `PL3 (fPPT)` & fallback added in this fork (PR #2) |
+| GPU switching | **supergfxd**, plus Omarchy's hybrid-GPU toggle | Each switch needs a reboot; Integrated ↔ Ultimate goes through Hybrid (two reboots). Read-only GPU mode deduced from `gpu_mux_mode`/`dgpu_disable` when `supergfxd` is offline (PR #3) |
+| Undervolt | Intel CPUs with an unlocked voltage MSR | BIOS-locked on the G533ZW; AMD Ryzen Curve Optimizer undervolt is not implemented |
 | NVIDIA clocks and GPU status | NVIDIA dGPUs (NVML) | |
-| ROG key, Fn+F4, Fn+F5 | Models whose hotkeys come through `asus-nb-wmi` | Key codes captured on the G533ZW |
-| Keystone actions | Models with `/sys/devices/platform/asus-nb-wmi/keystone` | |
-| **Music effect, Keystone animation** | **G533 per-key layout only** | Other keyboards need an LED map in `features/music/perkey.rs` |
-| **NumberPad** | **G533 touchpad layout only** (ASUE1403 04F3:319A) | Layouts are data tables in `features/numpad/layout.rs` |
+| ROG key, Fn+F4, Fn+F5 | `ASUSTek Computer Inc. N-KEY Device` or `Asus WMI hotkeys` fallback (TUF models) | Fallback added in this fork (PR #5) |
+| Bar popup & Omarchy 4.6+ UI | One-click custom `Manual` profile chips directly under the mode row; `PageWheelScroll` rename avoids shadowing `qs.Ui.WheelScroll` | Added in this fork (PR #4, PR #6) |
+| Keystone actions | Models with `/sys/devices/platform/asus-nb-wmi/keystone` | Tile hidden when absent (PR #3) |
+| **Music effect, Keystone animation** | **G533 per-key layout only** | Other keyboards need an LED map in `features/music/perkey.rs`; toggle hidden when unavailable (PR #3) |
+| **NumberPad** | **G533 touchpad layout only** (ASUE1403 04F3:319A) | Layouts are data tables in `features/numpad/layout.rs`; unsupported touchpad error logged once (PR #5) |
 | **asusd zone fix** | **G533Z only** | asusd's model database under-reports its lighting zones |
 | Desktop integration | **Omarchy** (Hyprland, omarchy-shell) | Uses Omarchy's OSD, lock, touchpad and lid tools |
 
 Adding a model usually means adding data (an LED map, a NumberPad layout, an asusd
 zone fix), not code.
+
+### Disclaimer — Untested features on ASUS TUF A16 (`FA607PI`)
+
+- **Verified live on `FA607PI`:** CPU temperature (`k10temp`), CPU boost (`cpufreq/boost`),
+  `PL1`/`PL2`/`PL3 (fPPT)` limits, firmware fan curves & custom `Manual` profiles
+  (`"Batteria + UV"`), battery charge limit & telemetry, Hyprland display refresh
+  auto-switching (`eDP-2` 165/60 Hz) & Panel Overdrive, static keyboard RGB & brightness,
+  `Asus WMI hotkeys`, read-only GPU sysfs detection & NVML `gpu users`, one-click custom
+  profile chips in the popup, and Omarchy 4.6+ QML compilation (`PageWheelScroll`).
+- **Not tested on `FA607PI` (use at your own risk):** Intel MSR undervolt (Intel-only;
+  AMD Ryzen Curve Optimizer undervolt is not implemented), `supergfxd` live GPU mode
+  switching / MUX reboots (`supergfxd` was masked on the test machine), `Keystone`
+  hardware actions, `NumberPad` touchpad overlay, `Music / Scar Show` per-key RGB
+  effects, and multi-effect Aura modes beyond `Static`.
 
 ## Known issues
 
