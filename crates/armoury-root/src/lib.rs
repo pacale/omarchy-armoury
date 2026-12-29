@@ -11,9 +11,13 @@ pub fn parse_limits(args: &[String]) -> Result<Vec<(&'static str, String)>, Stri
     parse_limits_with(args, |p| p == NO_TURBO)
 }
 
-/// Like `parse_limits`, choosing the CPU boost sysfs node using `exists`.
+/// Like `parse_limits`, choosing the CPU boost sysfs node and falling back to
+/// `asus-armoury` firmware-attributes when a legacy `asus-nb-wmi` node does not exist.
 pub fn parse_limits_with(args: &[String], exists: impl Fn(&str) -> bool) -> Result<Vec<(&'static str, String)>, String> {
     if args.is_empty() { return Err("set-limits: nothing to set".into()); }
+    let pick = |legacy: &'static str, armoury: &'static str| -> &'static str {
+        if exists(legacy) { legacy } else if exists(armoury) { armoury } else { legacy }
+    };
     args.iter().map(|a| {
         let (k, v) = a.split_once('=').ok_or_else(|| format!("expected KEY=VALUE, got {a:?}"))?;
         let int = |lo: i32, hi: i32| -> Result<String, String> {
@@ -21,10 +25,41 @@ pub fn parse_limits_with(args: &[String], exists: impl Fn(&str) -> bool) -> Resu
                 .ok_or_else(|| format!("{k} must be {lo}–{hi}, got {v:?}"))
         };
         Ok(match k {
-            "pl1" => ("/sys/devices/platform/asus-nb-wmi/ppt_pl1_spl", int(5, 175)?),
-            "pl2" => ("/sys/devices/platform/asus-nb-wmi/ppt_pl2_sppt", int(5, 175)?),
-            "nv_boost" => ("/sys/devices/platform/asus-nb-wmi/nv_dynamic_boost", int(5, 25)?),
-            "nv_temp" => ("/sys/devices/platform/asus-nb-wmi/nv_temp_target", int(75, 87)?),
+            "pl1" => (
+                pick(
+                    "/sys/devices/platform/asus-nb-wmi/ppt_pl1_spl",
+                    "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value",
+                ),
+                int(5, 175)?,
+            ),
+            "pl2" => (
+                pick(
+                    "/sys/devices/platform/asus-nb-wmi/ppt_pl2_sppt",
+                    "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl2_sppt/current_value",
+                ),
+                int(5, 175)?,
+            ),
+            "pl3" => (
+                pick(
+                    "/sys/devices/platform/asus-nb-wmi/ppt_fppt",
+                    "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl3_fppt/current_value",
+                ),
+                int(5, 175)?,
+            ),
+            "nv_boost" => (
+                pick(
+                    "/sys/devices/platform/asus-nb-wmi/nv_dynamic_boost",
+                    "/sys/class/firmware-attributes/asus-armoury/attributes/nv_dynamic_boost/current_value",
+                ),
+                int(5, 25)?,
+            ),
+            "nv_temp" => (
+                pick(
+                    "/sys/devices/platform/asus-nb-wmi/nv_temp_target",
+                    "/sys/class/firmware-attributes/asus-armoury/attributes/nv_temp_target/current_value",
+                ),
+                int(75, 87)?,
+            ),
             "cpu_boost" => {
                 if exists(NO_TURBO) {
                     (NO_TURBO, no_turbo_value(v)?.to_string())
@@ -450,6 +485,24 @@ mod host_tests {
 
         let err = parse_limits_with(&on, |_| false).unwrap_err();
         assert!(err.contains("no CPU boost sysfs node"), "{err}");
+    }
+
+    #[test]
+    fn set_limits_supports_pl3_and_armoury_fallback() {
+        let args = vec!["pl1=25".to_string(), "pl3=35".to_string()];
+        assert_eq!(parse_limits(&args).unwrap(), vec![
+            ("/sys/devices/platform/asus-nb-wmi/ppt_pl1_spl", "25".to_string()),
+            ("/sys/devices/platform/asus-nb-wmi/ppt_fppt", "35".to_string()),
+        ]);
+
+        let armoury_pl1 = "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value";
+        let armoury_pl3 = "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl3_fppt/current_value";
+        assert_eq!(parse_limits_with(&args, |p| p == armoury_pl1 || p == armoury_pl3).unwrap(), vec![
+            (armoury_pl1, "25".to_string()),
+            (armoury_pl3, "35".to_string()),
+        ]);
+
+        assert!(parse_limits(&["pl3=200".to_string()]).unwrap_err().contains("pl3"));
     }
 
     #[test]
